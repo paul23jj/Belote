@@ -57,7 +57,7 @@ console.log('règles OK');
 
 const N = Number(process.argv[3] || 30);
 for (const mode of ['classique', 'coinche']) {
-  for (const pair of [['moyen', 'moyen'], ['expert', 'moyen'], ['moyen', 'facile']]) {
+  for (const pair of (process.env.PAIRS ? JSON.parse(process.env.PAIRS) : [['moyen', 'moyen'], ['expert', 'moyen'], ['moyen', 'facile']])) {
     let wins = 0, agg = { rounds: 0, made: 0, capots: 0, redeals: 0 };
     const t0 = Date.now();
     for (let i = 0; i < N; i++) {

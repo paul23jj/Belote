@@ -359,8 +359,13 @@
     }
     return sc;
   }
-  const LVL = { facile: { cls: 7.5, noise: 2 }, moyen: { cls: 6.5, noise: 0.6 }, expert: { cls: 6.5, noise: 0 } };
+  const LVL = { facile: { cls: 7.5, noise: 2 }, moyen: { cls: 6.5, noise: 0.6 }, expert: { cls: 6.5, noise: 0 }, ancien: { cls: 6.5, noise: 0.6 } };
   function botBid(G, seat, rng) {
+    const lv = G.cfg.level;
+    if (MC[lv]) return mcBid(G, seat, rng || Math.random, MC[lv]);
+    return heuristicBid(G, seat, rng);
+  }
+  function heuristicBid(G, seat, rng) {
     rng = rng || Math.random;
     const R = G.R;
     const L = LVL[G.cfg.level] || LVL.moyen;
@@ -420,6 +425,162 @@
     }
     const v = Math.min(160, round10(mine.v));
     if (v >= 80 && v > cur) return { type: 'bid', value: v, suit: mine.s };
+    return { type: 'pass' };
+  }
+
+  /* ---------- Bots : enchères par simulation ---------- */
+  // Le bot distribue au hasard les cartes qu'il ne voit pas (en tenant compte des enchères déjà faites),
+  // joue la donne jusqu'au bout, et annonce le plus haut contrat qu'il réussit assez souvent.
+  const MC = { moyen: { n: 32, margin: 0, cmargin: -15, raise: 15, coin: 0.72, sur: 0.92 }, expert: { n: 64, margin: 0, cmargin: -15, raise: 10, coin: 0.66, sur: 0.85 } };
+  function rollout(hands, trump, taker, leader) {
+    const R = { hands: hands.map(h => h.slice()), trick: [], played: [], voids: [[], [], [], []], trump, taker, tricks: 0, won: [0, 0], tw: [0, 0] };
+    let p = leader;
+    for (;;) {
+      const known = new Set(R.played.concat(R.hands[p]));
+      const c = mediumPlay(R, p, ALL.filter(x => !known.has(x)));
+      if (R.trick.length) {
+        const led = st(R.trick[0].c);
+        if (st(c) !== led && !R.voids[p].includes(led)) R.voids[p].push(led);
+      }
+      R.hands[p].splice(R.hands[p].indexOf(c), 1);
+      R.trick.push({ p, c });
+      R.played.push(c);
+      if (R.trick.length === 4) {
+        const w = trickWinner(R.trick, trump);
+        let sc = R.trick.reduce((a, x) => a + pts(x.c, trump), 0);
+        R.tricks++;
+        if (R.tricks === 8) sc += 10;
+        R.won[team(w)] += sc;
+        R.tw[team(w)]++;
+        R.trick = [];
+        if (R.tricks === 8) break;
+        p = w;
+      } else p = (p + 1) % 4;
+    }
+    return R;
+  }
+  function bidConstraints(G, seat) {
+    const c = {};
+    for (const l of G.R.log) {
+      const m = /^(\d+|Capot) ([SHDC])$/.exec(l.text);
+      if (m && l.p !== seat) c[l.p] = { suit: m[2], v: m[1] === 'Capot' ? 250 : +m[1] };
+    }
+    return c;
+  }
+  function sampleDeal(G, seat, taker, rng, cons) {
+    const R = G.R;
+    const mine = R.hands[seat];
+    const classic = G.cfg.mode === 'classique';
+    const pool = ALL.filter(c => !mine.includes(c) && !(classic && c === R.turned));
+    let hands = null;
+    for (let tries = 0; tries < 30; tries++) {
+      shuffle(pool, rng);
+      hands = [[], [], [], []];
+      hands[seat] = mine.slice();
+      if (classic) hands[taker].push(R.turned);
+      let k = 0;
+      for (let p = 0; p < 4; p++) while (hands[p].length < 8) hands[p].push(pool[k++]);
+      let ok = true;
+      for (const p in cons) {
+        const need = Math.min(14, Math.max(5, (cons[p].v - 40) / 5 - 4));
+        if (strength(hands[p], cons[p].suit) < need) { ok = false; break; }
+      }
+      if (ok) break;
+    }
+    return hands;
+  }
+  function evalContract(G, seat, taker, trump, n, rng) {
+    const cons = G.cfg.mode === 'coinche' ? bidConstraints(G, seat) : {};
+    const T = team(taker), D = 1 - T;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const hands = sampleDeal(G, seat, taker, rng, cons);
+      const r = rollout(hands, trump, taker, G.R.first);
+      const cards = r.won.slice();
+      if (r.tw[T] === 8) { cards[T] = 250; cards[D] = 0; }
+      if (r.tw[D] === 8) { cards[D] = 250; cards[T] = 0; }
+      const bel = [0, 0], ann = [0, 0];
+      for (let p = 0; p < 4; p++) if (hands[p].includes('K' + trump) && hands[p].includes('Q' + trump)) bel[team(p)] = 20;
+      if (G.cfg.annonces) {
+        let best = null;
+        const all = [];
+        for (let k = 0; k < 4; k++) {
+          const p = (G.R.first + k) % 4;
+          for (const a of findAnnounces(hands[p])) { all.push({ p, a }); const key = annKey(a, trump); if (!best || key > best.k) best = { k: key, p }; }
+        }
+        if (best) for (const x of all) if (team(x.p) === team(best.p)) ann[team(x.p)] += x.a.pts;
+      }
+      out.push({ mine: cards[T] + ann[T] + bel[T], tot: [0, 1].map(t => cards[t] + ann[t] + bel[t]), cards, ann, bel, capot: r.tw[T] === 8, T, D });
+    }
+    return out;
+  }
+  function madeRate(samples, v, classic) {
+    let ok = 0;
+    for (const s of samples) {
+      const made = classic ? s.tot[s.T] > s.tot[s.D] : v === 250 ? s.capot : (s.mine >= v && s.tot[s.T] > s.tot[s.D]);
+      if (made) ok++;
+    }
+    return ok / samples.length;
+  }
+  // Écart de score moyen (équipe du preneur moins défense) si l'on joue ce contrat
+  function expected(samples, v, classic) {
+    let sum = 0;
+    for (const s of samples) {
+      const T = s.T, D = s.D;
+      const made = classic ? s.tot[T] > s.tot[D] : v === 250 ? s.capot : (s.mine >= v && s.tot[T] > s.tot[D]);
+      if (classic) sum += made ? s.tot[T] - s.tot[D] : -(162 + s.ann[0] + s.ann[1] + s.bel[D]) + s.bel[T];
+      else sum += made ? v + s.mine - s.tot[D] : -(160 + v + s.ann[0] + s.ann[1] + s.bel[D]) + s.bel[T];
+    }
+    return sum / samples.length;
+  }
+  function bestBid(samples, above) {
+    let best = null;
+    for (const v of BID_VALUES) {
+      if (v <= above) continue;
+      const e = expected(samples, v, false);
+      if (!best || e > best.e) best = { v, e };
+    }
+    return best;
+  }
+  function mcBid(G, seat, rng, P) {
+    const R = G.R;
+    if (G.cfg.mode === 'classique') {
+      const turnedSuit = st(R.turned);
+      if (R.bidRound === 1) {
+        const e = expected(evalContract(G, seat, seat, turnedSuit, P.n, rng), 0, true);
+        return e > P.cmargin ? { type: 'take', suit: turnedSuit } : { type: 'pass' };
+      }
+      let best = null;
+      for (const s of SUITS) {
+        if (s === turnedSuit || R.hands[seat].filter(c => st(c) === s).length < 2) continue;
+        const e = expected(evalContract(G, seat, seat, s, P.n, rng), 0, true);
+        if (!best || e > best.e) best = { s, e };
+      }
+      return best && best.e > P.cmargin ? { type: 'take', suit: best.s } : { type: 'pass' };
+    }
+    if (R.surWait) {
+      const rate = madeRate(evalContract(G, seat, seat, R.best.suit, P.n, rng), R.best.value, false);
+      return rate >= P.sur ? { type: 'surcoinche' } : { type: 'pass' };
+    }
+    const cur = R.best ? R.best.value : 70;
+    const partnerHolds = R.best && team(R.best.seat) === team(seat);
+    let mine = null;
+    for (const s of SUITS) {
+      const tr = R.hands[seat].filter(c => st(c) === s);
+      if (tr.length < 2 && !(partnerHolds && R.best.suit === s)) continue;
+      const b = bestBid(evalContract(G, seat, seat, s, P.n, rng), Math.max(cur, 70));
+      if (b && (!mine || b.e > mine.e)) mine = { s, v: b.v, e: b.e };
+    }
+    if (partnerHolds) {
+      const keep = expected(evalContract(G, seat, R.best.seat, R.best.suit, P.n, rng), R.best.value, false);
+      if (mine && mine.e > Math.max(keep, 0) + P.raise) return { type: 'bid', value: mine.v, suit: mine.s };
+      return { type: 'pass' };
+    }
+    if (mine && mine.e > P.margin) return { type: 'bid', value: mine.v, suit: mine.s };
+    if (R.best && R.mult === 1) {
+      const fail = 1 - madeRate(evalContract(G, seat, R.best.seat, R.best.suit, P.n, rng), R.best.value, false);
+      if (fail >= P.coin) return { type: 'coinche' };
+    }
     return { type: 'pass' };
   }
 
