@@ -1,7 +1,15 @@
 /* Atout Libre — interface */
 {
   const B = window.Belote;
-  const SY = { S: '♠︎', H: '♥︎', D: '♦︎', C: '♣︎' };
+  // Symboles dessinés : pique en feuille pointue, trèfle en trois boules bien séparées
+  const SUIT_PATH = {
+    S: 'M50 3C38 20 8 38 8 61c0 17 15 27 30 20 4-2 7-5 9-8-1 11-6 18-15 23h36c-9-5-14-12-15-23 2 3 5 6 9 8 15 7 30-3 30-20C92 38 62 20 50 3Z',
+    H: 'M50 94C34 78 6 58 6 33 6 17 18 6 32 6c8 0 14 4 18 11 4-7 10-11 18-11 14 0 26 11 26 27 0 25-28 45-44 61Z',
+    D: 'M50 2 88 50 50 98 12 50Z',
+    C: 'M50 5a21 21 0 0 1 17 33 21 21 0 1 1-12 34c1 9 5 16 13 21H32c8-5 12-12 13-21a21 21 0 1 1-12-34A21 21 0 0 1 50 5Z'
+  };
+  const SY = {};
+  for (const k in SUIT_PATH) SY[k] = `<svg class="su" viewBox="0 0 100 100" aria-hidden="true"><path d="${SUIT_PATH[k]}"/></svg>`;
   const SN = { S: 'pique', H: 'cœur', D: 'carreau', C: 'trèfle' };
   const RL = { 7: '7', 8: '8', 9: '9', T: '10', J: 'V', Q: 'D', K: 'R', A: 'A' };
   const LOCAL_NAMES = ['Vous', 'Hugo', 'Léa', 'Malik'];
@@ -22,7 +30,7 @@
   let G = null, timer = null, hint = null, animKey = null, sel = { key: null, v: null, s: null };
   let stats = Object.assign({}, STATS0, load('atoutlibre.stats', {}));
 
-  const suitH = s => `<span class="${isRed(s) ? 'r' : ''}">${SY[s]}</span>`;
+  const suitH = s => `<span class="${isRed(s) ? 'r ' : ''}su-${s}">${SY[s]}</span>`;
   /* ---------- Dessin des cartes : figures et points ---------- */
   const INK = '#1d1a16', SKIN = '#f4d3a8', GOLD = '#e8b931', REDC = '#c8102e', BLUE = '#2c4a9a';
   const PAL = {
@@ -67,8 +75,8 @@
   function figureSVG(r, s) {
     const k = r + s;
     if (figCache[k]) return figCache[k];
-    const col = isRed(s) ? REDC : INK;
-    const half = `<g transform="translate(-7.5 19.5) scale(1.15)">${figHalf(r, s)}</g><text x="15" y="22" font-size="17" text-anchor="middle" fill="${col}">${SY[s]}</text><text x="85" y="22" font-size="14" font-weight="800" font-family="Alegreya SC,serif" text-anchor="middle" fill="${col}">${RL[r]}</text>`;
+    const col = 'currentColor';
+    const half = `<g transform="translate(-7.5 19.5) scale(1.15)">${figHalf(r, s)}</g><path d="${SUIT_PATH[s]}" transform="translate(7.5 8) scale(.16)" fill="currentColor"/><text x="85" y="22" font-size="14" font-weight="800" font-family="Alegreya SC,serif" text-anchor="middle" fill="${col}">${RL[r]}</text>`;
     figCache[k] = `<svg class="fig" viewBox="0 0 100 200" aria-hidden="true"><rect x="1" y="1" width="98" height="198" rx="5" fill="#fffdf7" stroke="${col}" stroke-width="2"/><clipPath id="cf${k}"><rect x="1" y="1" width="98" height="99"/></clipPath><g clip-path="url(#cf${k})">${half}</g><g transform="rotate(180 50 100)"><g clip-path="url(#cf${k})">${half}</g></g><path d="M3 100 H97" stroke="${col}" stroke-width="1.2"/></svg>`;
     return figCache[k];
   }
@@ -89,7 +97,7 @@
     const tag = o.button ? 'button' : 'div';
     const mid = middle(r, s);
     const ix = `<b>${RL[r]}</b><i>${SY[s]}</i>`;
-    return `<${tag} class="card${isRed(s) ? ' red' : ''}${o.trump === s ? ' trump' : ''} ${o.cls || ''}" data-c="${c}" ${o.attrs || ''} aria-label="${RL[r] === 'V' ? 'Valet' : RL[r] === 'D' ? 'Dame' : RL[r] === 'R' ? 'Roi' : RL[r] === 'A' ? 'As' : RL[r]} de ${SN[s]}"><span class="ix">${ix}</span>${mid}<span class="ix b">${ix}</span></${tag}>`;
+    return `<${tag} class="card s-${s}${isRed(s) ? ' red' : ''}${o.trump === s ? ' trump' : ''} ${o.cls || ''}" data-c="${c}" ${o.attrs || ''} aria-label="${RL[r] === 'V' ? 'Valet' : RL[r] === 'D' ? 'Dame' : RL[r] === 'R' ? 'Roi' : RL[r] === 'A' ? 'As' : RL[r]} de ${SN[s]}"><span class="ix">${ix}</span>${mid}<span class="ix b">${ix}</span></${tag}>`;
   }
   function annName(a) {
     if (a.kind === 'carre') return 'Carré de ' + CARRE[a.rank];
@@ -193,7 +201,7 @@
         const s = o.suits[0];
         return `<p>Atout proposé : <b>${suitH(s)} ${SN[s]}</b></p><div class="row"><button class="btn gold" data-act="take" data-s="${s}">Prendre à ${SN[s]}</button><button class="btn" data-act="pass">Passer</button></div>`;
       }
-      return `<p>Choisissez un autre atout, ou passez.</p><div class="row">${o.suits.map(s => `<button class="chip suit${isRed(s) ? ' r' : ''}" data-act="take" data-s="${s}" aria-label="Prendre à ${SN[s]}">${SY[s]}</button>`).join('')}<button class="btn" data-act="pass">Passer</button></div>`;
+      return `<p>Choisissez un autre atout, ou passez.</p><div class="row">${o.suits.map(s => `<button class="chip suit su-${s}${isRed(s) ? ' r' : ''}" data-act="take" data-s="${s}" aria-label="Prendre à ${SN[s]}">${SY[s]}</button>`).join('')}<button class="btn" data-act="pass">Passer</button></div>`;
     }
     if (o.canSur) return `<p>${NAMES[(R.log.slice().reverse().find(l => l.text === 'Coinche !') || { p: 1 }).p]} vous coinche sur <b>${R.best.value === 250 ? 'Capot' : R.best.value} ${suitH(R.best.suit)}</b>.</p><div class="row"><button class="btn gold" data-act="sur">Surcoincher</button><button class="btn" data-act="pass">Passer</button></div>`;
     const key = R.log.length + ':' + G.roundNo;
@@ -205,7 +213,7 @@
     const cur = R.best ? `Enchère en cours : <b>${R.best.value === 250 ? 'Capot' : R.best.value} ${suitH(R.best.suit)}</b> (${NAMES[R.best.seat]})` : 'Aucune enchère pour l’instant.';
     return `<p>${cur}</p>
       <div class="row vals">${o.values.map(v => `<button class="chip${sel.v === v ? ' on' : ''}" data-act="val" data-v="${v}">${v === 250 ? 'Capot' : v}</button>`).join('')}</div>
-      <div class="row">${B.SUITS.map(s => `<button class="chip suit${isRed(s) ? ' r' : ''}${sel.s === s ? ' on' : ''}" data-act="suit" data-s="${s}" aria-label="${SN[s]}">${SY[s]}</button>`).join('')}</div>
+      <div class="row">${B.SUITS.map(s => `<button class="chip suit su-${s}${isRed(s) ? ' r' : ''}${sel.s === s ? ' on' : ''}" data-act="suit" data-s="${s}" aria-label="${SN[s]}">${SY[s]}</button>`).join('')}</div>
       <div class="row"><button class="btn gold" data-act="bid"${o.values.length ? '' : ' disabled'}>Annoncer ${sel.v === 250 ? 'Capot' : sel.v || ''} ${sel.s ? SY[sel.s] : ''}</button><button class="btn" data-act="pass">Passer</button>${o.canCoinche ? '<button class="btn" data-act="coinche">Coincher</button>' : ''}</div>`;
   }
   function render() {
@@ -333,6 +341,7 @@
       const snd = load('atoutlibre.cfg', {}).sound !== false;
       openModal(`<h2>Réglages</h2><p class="lead">Table ${esc(online.code)} : ${c.mode === 'coinche' ? 'coinche' : 'belote classique'} en ${c.target} points.</p>
         <div class="field"><label for="fSound">Sons</label><input type="checkbox" id="fSound"${snd ? ' checked' : ''}></div>
+        <div class="field"><label for="fFour">Jeu 4 couleurs (trèfle vert, carreau bleu)</label><input type="checkbox" id="fFour"${load('atoutlibre.cfg', {}).quatre ? ' checked' : ''}></div>
         <p style="font-size:14px;color:#5b5346">La variante, le score et le niveau des bots sont choisis par l’hôte à la création de la table.</p>
         <div class="acts"><button class="btn ghost" data-m="close">Annuler</button><button class="btn" data-m="saveset">Enregistrer</button></div>`);
       return;
@@ -345,12 +354,15 @@
       <div class="field"><label for="fSpeed">Vitesse</label><select id="fSpeed">${opt('lent', 'Lente', c.speed)}${opt('normal', 'Normale', c.speed)}${opt('rapide', 'Rapide', c.speed)}</select></div>
       <div class="field"><label for="fAnn">Annonces (tierce, cinquante, cent, carrés)</label><input type="checkbox" id="fAnn"${c.annonces ? ' checked' : ''}></div>
       <div class="field"><label for="fSound">Sons</label><input type="checkbox" id="fSound"${c.sound ? ' checked' : ''}></div>
+      <div class="field"><label for="fFour">Jeu 4 couleurs (trèfle vert, carreau bleu)</label><input type="checkbox" id="fFour"${load('atoutlibre.cfg', {}).quatre ? ' checked' : ''}></div>
       <p style="font-size:14px;color:#5b5346">Changer de variante ou de score à atteindre lance une nouvelle partie. Les autres réglages s’appliquent tout de suite.</p>
       <div class="acts"><button class="btn ghost" data-m="close">Annuler</button><button class="btn" data-m="saveset">Enregistrer</button></div>`);
   }
   function saveSettings() {
-    if (online) { save('atoutlibre.cfg', Object.assign(load('atoutlibre.cfg', {}), { sound: $('fSound').checked })); closeModal(); return; }
-    const n = { mode: $('fMode').value, target: Number($('fTarget').value), level: $('fLevel').value, speed: $('fSpeed').value, annonces: $('fAnn').checked, sound: $('fSound').checked };
+    const quatre = $('fFour').checked;
+    applyFour(quatre);
+    if (online) { save('atoutlibre.cfg', Object.assign(load('atoutlibre.cfg', {}), { sound: $('fSound').checked, quatre })); closeModal(); return; }
+    const n = { quatre, mode: $('fMode').value, target: Number($('fTarget').value), level: $('fLevel').value, speed: $('fSpeed').value, annonces: $('fAnn').checked, sound: $('fSound').checked };
     save('atoutlibre.cfg', n);
     if (n.mode !== G.cfg.mode || n.target !== G.cfg.target) { newGame(n); return; }
     Object.assign(G.cfg, n);
@@ -623,6 +635,9 @@
     }
     return false;
   }
+
+  function applyFour(on) { document.documentElement.classList.toggle('four', !!on); }
+  applyFour(load('atoutlibre.cfg', {}).quatre);
 
   /* ---------- Démarrage ---------- */
   function valid(d) { return d && d.v === 1 && d.R && Array.isArray(d.scores) && d.cfg; }

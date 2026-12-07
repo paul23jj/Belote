@@ -1,5 +1,5 @@
 // Mise en cache pour jouer hors ligne. Changer VERSION à chaque mise à jour.
-const VERSION = 'atout-libre-v3';
+const VERSION = 'atout-libre-v4';
 const FILES = ['./', './index.html', './engine.js', './app.js', './config.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
