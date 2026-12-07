@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atout Libre</title>
-<meta name="claude:search" content="Jeu de belote en ligne gratuit, sans pièces ni limites : belote classique et belote coinchée contre trois bots, à trois niveaux. Tapis de feutre vert, cartes françaises, annonces, belote-rebelote, scores et statistiques. Jeu de cartes à quatre joueurs en équipes, façon partie de café.">
+<meta name="claude:search" content="Jeu de belote gratuit, sans pièces ni limites : belote classique et belote coinchée contre trois bots à trois niveaux, ou en ligne entre amis avec un code de table. Tapis de feutre vert, cartes françaises, annonces, belote-rebelote, scores et statistiques. Jeu de cartes à quatre joueurs en équipes, façon partie de café.">
 <meta name="theme-color" content="#0b5133">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -132,6 +132,8 @@ nav{margin-left:auto;display:flex;gap:6px}
 .field label{font-weight:600}
 .field select{font:16px Figtree,sans-serif;padding:8px;border-radius:8px;border:1px solid #00000040;background:#fff;color:var(--ink);min-height:44px}
 .field input[type=checkbox]{width:24px;height:24px;accent-color:#1b4d33}
+.field input[type=text]{font:16px Figtree,sans-serif;padding:8px 10px;border-radius:8px;border:1px solid #00000040;background:#fff;color:var(--ink);min-height:44px;min-width:0;width:13em;max-width:60%}
+.field input#oLink{max-width:none}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px;margin:12px 0}
 .stats div{background:#1b4d3312;border-radius:10px;padding:10px 12px}
 .stats b{display:block;font:800 30px/1.1 'Alegreya SC',serif;color:#1b4d33}
@@ -143,7 +145,7 @@ nav{margin-left:auto;display:flex;gap:6px}
  .bar{gap:8px;padding:6px 12px}
  .brand{font-size:18px}
  nav{margin-left:0;width:100%;justify-content:space-between}
- nav .btn{flex:1;min-height:36px;padding:4px 6px;font-size:14px}
+ nav .btn{flex:1;min-height:36px;padding:4px 6px;font-size:13px}
  .contract{order:3}
  .table{grid-template-columns:minmax(0,.62fr) minmax(0,2fr) minmax(0,.62fr)}
  .seat.w .backs,.seat.e .backs{display:none}
@@ -175,6 +177,7 @@ nav{margin-left:auto;display:flex;gap:6px}
     </div>
     <div class="contract" id="contract"></div>
     <nav>
+      <button class="btn gold" id="bOnline">En ligne</button>
       <button class="btn" id="bNew">Nouvelle partie</button>
       <button class="btn" id="bRules">Règles</button>
       <button class="btn" id="bStats">Stats</button>
@@ -194,6 +197,7 @@ nav{margin-left:auto;display:flex;gap:6px}
   </div>
 </div>
 <div class="overlay" id="ov" hidden><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
+<script src="config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
 </body>

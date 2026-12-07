@@ -1,0 +1,16 @@
+{
+  "name": "atout-libre",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Belote classique et coinche, solo contre des bots ou en ligne entre amis.",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node test/sim.js 1 10 && node test/online.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
