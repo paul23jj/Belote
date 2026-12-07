@@ -18,6 +18,10 @@ Ouvrir `index.html` dans un navigateur, ou activer GitHub Pages
 (Settings → Pages → Branch `main`, dossier `/ (root)`), puis ouvrir l'adresse sur le téléphone
 et choisir « Ajouter à l'écran d'accueil ».
 
+## Adresses
+- Jeu complet (solo et en ligne) : https://atout-libre.onrender.com/
+- Copie GitHub Pages : https://paul23jj.github.io/Belote/ (se connecte au même serveur)
+
 ## Jeu en ligne : mettre le serveur en ligne
 Le serveur (`server/server.js`) sert aussi le jeu : une seule adresse suffit.
 
