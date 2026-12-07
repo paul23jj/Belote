@@ -10,7 +10,6 @@
   const FROM = { 0: ['0px', '240px'], 1: ['280px', '0px'], 2: ['0px', '-240px'], 3: ['-280px', '0px'] };
   const DELAY = { lent: 1150, normal: 750, rapide: 380 };
   const CARRE = { J: 'valets', 9: 'neuf', A: 'as', T: 'dix', K: 'rois', Q: 'dames' };
-  const CROWN = '<svg viewBox="0 0 40 22" aria-hidden="true"><path d="M2 20 L5 4 L13 13 L20 2 L27 13 L35 4 L38 20 Z"/></svg>';
   const isRed = s => s === 'H' || s === 'D';
   const $ = id => document.getElementById(id);
   const esc = v => String(v).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -22,11 +21,71 @@
   let stats = Object.assign({}, STATS0, load('atoutlibre.stats', {}));
 
   const suitH = s => `<span class="${isRed(s) ? 'r' : ''}">${SY[s]}</span>`;
+  /* ---------- Dessin des cartes : figures et points ---------- */
+  const INK = '#1d1a16', SKIN = '#f4d3a8', GOLD = '#e8b931', REDC = '#c8102e', BLUE = '#2c4a9a';
+  const PAL = {
+    S: { robe: BLUE, alt: REDC, trim: GOLD, hair: '#3b2a1a' },
+    H: { robe: REDC, alt: BLUE, trim: GOLD, hair: '#7a4a22' },
+    D: { robe: '#d9a21e', alt: REDC, trim: BLUE, hair: '#a0602a' },
+    C: { robe: '#2e7d4f', alt: GOLD, trim: REDC, hair: '#2b2018' }
+  };
+  const ln = (w) => `stroke="${INK}" stroke-width="${w}" stroke-linejoin="round"`;
+  function figHalf(r, s) {
+    const p = PAL[s];
+    let g = '';
+    // attribut tenu derrière l'épaule
+    if (r === 'K') g += `<path d="M77 70 L81 26" stroke="${GOLD}" stroke-width="3.2"/><path d="M77 70 L81 26" stroke="${INK}" stroke-width=".8" fill="none"/><circle cx="81.4" cy="23" r="4" fill="${GOLD}" ${ln(1.1)}/><path d="M81.4 15 V19 M79.4 17 H83.4" ${ln(1.4)}/>`;
+    if (r === 'J') g += `<path d="M80 70 V6" stroke="#7a4a22" stroke-width="2.6"/><path d="M80 9 C88 9 93 13 93 19 C88 17 84 18 80 21 Z" fill="#cfd6dc" ${ln(1.1)}/><path d="M80 9 C74 10 71 13 71 16 C74 15 77 15.5 80 17 Z" fill="#cfd6dc" ${ln(1.1)}/><path d="M80 2 L82 9 L78 9 Z" fill="#cfd6dc" ${ln(1)}/>`;
+    // longue chevelure de la dame
+    if (r === 'Q') g += `<path d="M37 24 C32 38 33 48 30 56 L70 56 C67 48 68 38 63 24 Z" fill="${p.hair}" ${ln(1.2)}/>`;
+    // buste et robe
+    g += `<path d="M20 70 C21 60 25 50 36 45 L64 45 C75 50 79 60 80 70 Z" fill="${p.robe}" ${ln(1.6)}/>`;
+    g += `<path d="M27 70 C28 62 30 55 35 51 M73 70 C72 62 70 55 65 51" fill="none" stroke="${p.trim}" stroke-width="2.4"/>`;
+    g += `<path d="M43 45 L57 45 L60 70 L40 70 Z" fill="${p.alt}" ${ln(1.2)}/>`;
+    g += [53, 59, 65].map(y => `<path d="M50 ${y - 2.2} L52.2 ${y} L50 ${y + 2.2} L47.8 ${y} Z" fill="${p.trim}"/>`).join('');
+    // col
+    if (r === 'K') g += `<path d="M31 45 C40 54 60 54 69 45 L64 43 C56 49 44 49 36 43 Z" fill="#fffdf7" ${ln(1.1)}/>` + [38, 44, 50, 56, 62].map(x => `<path d="M${x} 48.5 v2.4" stroke="${INK}" stroke-width="1.3"/>`).join('');
+    if (r === 'Q') g += `<path d="M33 45 q3 5 6 0 q3 5 6 0 q2.5 5 5 0 q2.5 5 5 0 q3 5 6 0 q3 5 6 0 L64 43 L36 43 Z" fill="#fffdf7" ${ln(1)}/>`;
+    if (r === 'J') g += `<path d="M36 44 L50 52 L64 44" fill="none" stroke="${p.trim}" stroke-width="2.6"/>`;
+    // cou et tête
+    g += `<path d="M45 37 h10 v8 h-10 Z" fill="${SKIN}" ${ln(1.1)}/>`;
+    g += `<ellipse cx="50" cy="29" rx="10" ry="12" fill="${SKIN}" ${ln(1.4)}/>`;
+    if (r === 'K') g += `<path d="M40 30 C39 43 45 47 50 47 C55 47 61 43 60 30 C58 36 54 37.5 50 37.5 C46 37.5 42 36 40 30 Z" fill="#8c8c8c" ${ln(1.1)}/><path d="M44.5 34.5 C47 33 49 33.5 50 34.6 C51 33.5 53 33 55.5 34.5" fill="none" ${ln(1.2)}/>`;
+    g += `<circle cx="46" cy="27.5" r="1.15" fill="${INK}"/><circle cx="54" cy="27.5" r="1.15" fill="${INK}"/><path d="M43.5 24.8 q2.5 -1.4 4.6 0 M51.9 24.8 q2.5 -1.4 4.6 0" fill="none" stroke="${INK}" stroke-width=".8"/><path d="M50 28.5 L48.8 32.6 L50.8 32.6" fill="none" stroke="${INK}" stroke-width=".9"/>`;
+    if (r !== 'K') g += `<path d="M47 35.6 Q50 37.4 53 35.6" fill="none" stroke="#a8323a" stroke-width="1.2"/><circle cx="45" cy="32" r="1.6" fill="#e9a08a" opacity=".7"/><circle cx="55" cy="32" r="1.6" fill="#e9a08a" opacity=".7"/>`;
+    // coiffes
+    if (r === 'K') g += `<path d="M38.5 21 L38 8 L43.2 14 L46.6 5 L50 13 L53.4 5 L56.8 14 L62 8 L61.5 21 Z" fill="${GOLD}" ${ln(1.2)}/><path d="M38 18.5 h24 v4.5 h-24 Z" fill="${p.alt}" ${ln(1.1)}/><circle cx="50" cy="20.7" r="1.4" fill="${GOLD}"/><circle cx="44" cy="20.7" r="1" fill="#fffdf7"/><circle cx="56" cy="20.7" r="1" fill="#fffdf7"/>`;
+    if (r === 'Q') g += `<path d="M39.5 21.5 C41 16 45 13.5 50 13.5 C55 13.5 59 16 60.5 21.5 C56 19.5 44 19.5 39.5 21.5 Z" fill="${p.hair}" ${ln(1)}/><path d="M40 19 L42 11 L46 15 L50 8 L54 15 L58 11 L60 19 C55 17.5 45 17.5 40 19 Z" fill="${GOLD}" ${ln(1.1)}/>` + [42, 50, 58].map((x, i) => `<circle cx="${x}" cy="${[11, 8, 11][i]}" r="1.5" fill="#fffdf7" ${ln(.7)}/>`).join('');
+    if (r === 'J') g += `<path d="M40 22 Q50 27 60 22 L60.5 19 Q50 23 39.5 19 Z" fill="${p.hair}"/><path d="M35 21 C35 11 63 8 67 19 C59 16.5 44 17 35 21 Z" fill="${p.alt}" ${ln(1.2)}/><path d="M61 15 C68 4 78 5 83 1 C80 10 72 15 63 18 Z" fill="${GOLD}" ${ln(1)}/><path d="M63 16.5 C70 10 76 8 81 4" fill="none" stroke="${INK}" stroke-width=".7"/>`;
+    // fleur de la dame, tenue devant
+    if (r === 'Q') g += `<path d="M25 70 C26 60 25 50 27 41" fill="none" stroke="#2e7d4f" stroke-width="1.8"/><path d="M26 54 C21 52 20 49 20 47 C24 48 26 50 26 54 Z" fill="#2e7d4f"/>` + [0, 72, 144, 216, 288].map(a => `<ellipse cx="27" cy="36" rx="2.6" ry="4.2" fill="${p.alt === GOLD ? REDC : p.alt}" transform="rotate(${a} 27 40)" ${ln(.6)}/>`).join('') + `<circle cx="27" cy="40" r="2.2" fill="${GOLD}" ${ln(.6)}/><ellipse cx="27" cy="58" rx="3.4" ry="2.6" fill="${SKIN}" ${ln(.9)}/>`;
+    return g;
+  }
+  const figCache = {};
+  function figureSVG(r, s) {
+    const k = r + s;
+    if (figCache[k]) return figCache[k];
+    const col = isRed(s) ? REDC : INK;
+    const half = `<g transform="translate(-7.5 19.5) scale(1.15)">${figHalf(r, s)}</g><text x="15" y="22" font-size="17" text-anchor="middle" fill="${col}">${SY[s]}</text><text x="85" y="22" font-size="14" font-weight="800" font-family="Alegreya SC,serif" text-anchor="middle" fill="${col}">${RL[r]}</text>`;
+    figCache[k] = `<svg class="fig" viewBox="0 0 100 200" aria-hidden="true"><rect x="1" y="1" width="98" height="198" rx="5" fill="#fffdf7" stroke="${col}" stroke-width="2"/><clipPath id="cf${k}"><rect x="1" y="1" width="98" height="99"/></clipPath><g clip-path="url(#cf${k})">${half}</g><g transform="rotate(180 50 100)"><g clip-path="url(#cf${k})">${half}</g></g><path d="M3 100 H97" stroke="${col}" stroke-width="1.2"/></svg>`;
+    return figCache[k];
+  }
+  const PIPS = {
+    7: [[25, 10], [75, 10], [50, 30], [25, 50], [75, 50], [25, 90], [75, 90]],
+    8: [[25, 10], [75, 10], [50, 30], [25, 50], [75, 50], [50, 70], [25, 90], [75, 90]],
+    9: [[25, 10], [75, 10], [25, 36], [75, 36], [50, 50], [25, 64], [75, 64], [25, 90], [75, 90]],
+    T: [[25, 10], [75, 10], [50, 23], [25, 36], [75, 36], [25, 64], [75, 64], [50, 77], [25, 90], [75, 90]]
+  };
+  function middle(r, s) {
+    if ('JQK'.includes(r)) return figureSVG(r, s);
+    if (r === 'A') return `<span class="ace">${SY[s]}</span>`;
+    return `<span class="pips">${PIPS[r].map(([x, y]) => `<i style="left:${x}%;top:${y}%"${y > 50 ? ' class="d"' : ''}>${SY[s]}</i>`).join('')}</span>`;
+  }
   function cardH(c, o) {
     o = o || {};
     const r = c[0], s = c[1];
     const tag = o.button ? 'button' : 'div';
-    const mid = 'JQK'.includes(r) ? `<span class="face">${r !== 'J' ? CROWN : ''}<b>${RL[r]}</b></span>` : `<span class="pip">${SY[s]}</span>`;
+    const mid = middle(r, s);
     const ix = `<b>${RL[r]}</b><i>${SY[s]}</i>`;
     return `<${tag} class="card${isRed(s) ? ' red' : ''}${o.trump === s ? ' trump' : ''} ${o.cls || ''}" data-c="${c}" ${o.attrs || ''} aria-label="${RL[r] === 'V' ? 'Valet' : RL[r] === 'D' ? 'Dame' : RL[r] === 'R' ? 'Roi' : RL[r] === 'A' ? 'As' : RL[r]} de ${SN[s]}"><span class="ix">${ix}</span>${mid}<span class="ix b">${ix}</span></${tag}>`;
   }
