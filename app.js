@@ -1,0 +1,381 @@
+/* Atout Libre — interface */
+{
+  const B = window.Belote;
+  const SY = { S: '♠︎', H: '♥︎', D: '♦︎', C: '♣︎' };
+  const SN = { S: 'pique', H: 'cœur', D: 'carreau', C: 'trèfle' };
+  const RL = { 7: '7', 8: '8', 9: '9', T: '10', J: 'V', Q: 'D', K: 'R', A: 'A' };
+  const NAMES = ['Vous', 'Hugo', 'Léa', 'Malik'];
+  const ROLE = ['', 'adversaire', 'partenaire', 'adversaire'];
+  const AVC = ['#9fe0b6', '#f3a7a7', '#9fe0b6', '#f3a7a7'];
+  const FROM = { 0: ['0px', '240px'], 1: ['280px', '0px'], 2: ['0px', '-240px'], 3: ['-280px', '0px'] };
+  const DELAY = { lent: 1150, normal: 750, rapide: 380 };
+  const CARRE = { J: 'valets', 9: 'neuf', A: 'as', T: 'dix', K: 'rois', Q: 'dames' };
+  const CROWN = '<svg viewBox="0 0 40 22" aria-hidden="true"><path d="M2 20 L5 4 L13 13 L20 2 L27 13 L35 4 L38 20 Z"/></svg>';
+  const isRed = s => s === 'H' || s === 'D';
+  const $ = id => document.getElementById(id);
+  const esc = v => String(v).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } };
+  const STATS0 = { games: 0, wins: 0, rounds: 0, taken: 0, takenMade: 0, capots: 0, best: 0 };
+
+  let G = null, timer = null, hint = null, animKey = null, sel = { key: null, v: null, s: null };
+  let stats = Object.assign({}, STATS0, load('atoutlibre.stats', {}));
+
+  const suitH = s => `<span class="${isRed(s) ? 'r' : ''}">${SY[s]}</span>`;
+  function cardH(c, o) {
+    o = o || {};
+    const r = c[0], s = c[1];
+    const tag = o.button ? 'button' : 'div';
+    const mid = 'JQK'.includes(r) ? `<span class="face">${r !== 'J' ? CROWN : ''}<b>${RL[r]}</b></span>` : `<span class="pip">${SY[s]}</span>`;
+    const ix = `<b>${RL[r]}</b><i>${SY[s]}</i>`;
+    return `<${tag} class="card${isRed(s) ? ' red' : ''}${o.trump === s ? ' trump' : ''} ${o.cls || ''}" data-c="${c}" ${o.attrs || ''} aria-label="${RL[r] === 'V' ? 'Valet' : RL[r] === 'D' ? 'Dame' : RL[r] === 'R' ? 'Roi' : RL[r] === 'A' ? 'As' : RL[r]} de ${SN[s]}"><span class="ix">${ix}</span>${mid}<span class="ix b">${ix}</span></${tag}>`;
+  }
+  function annName(a) {
+    if (a.kind === 'carre') return 'Carré de ' + CARRE[a.rank];
+    return { tierce: 'Tierce', cinquante: 'Cinquante', cent: 'Cent' }[a.kind];
+  }
+  function fmtSay(t) {
+    if (t === 'Prend') return 'Prend ' + suitH(G.R.trump);
+    const m = /^(\d+|Capot) ([SHDC])$/.exec(t);
+    if (m) return m[1] + ' ' + suitH(m[2]);
+    return esc(t);
+  }
+
+  /* ---------- Sons ---------- */
+  let ac = null;
+  function sfx(kind) {
+    if (!G || !G.cfg.sound) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      const t = ac.currentTime;
+      if (kind === 'card') {
+        const n = ac.sampleRate * 0.07, buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3;
+        const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+        f.type = 'bandpass'; f.frequency.value = 2400; g.gain.value = 0.6;
+        src.buffer = buf; src.connect(f).connect(g).connect(ac.destination); src.start(t);
+        return;
+      }
+      const notes = { win: [660, 880], lose: [330, 262], bid: [520], good: [523, 659, 784], bad: [392, 311, 262] }[kind] || [440];
+      notes.forEach((fq, i) => {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'triangle'; o.frequency.value = fq;
+        g.gain.setValueAtTime(0.0001, t + i * 0.11);
+        g.gain.exponentialRampToValueAtTime(0.18, t + i * 0.11 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.11 + 0.22);
+        o.connect(g).connect(ac.destination); o.start(t + i * 0.11); o.stop(t + i * 0.11 + 0.25);
+      });
+    } catch (e) { /* audio indisponible */ }
+  }
+
+  /* ---------- Rendu ---------- */
+  function seatH(p) {
+    const R = G.R;
+    const turn = (G.phase === 'bid' || (G.phase === 'play' && !R.pending)) && R.turn === p;
+    let h = '';
+    if (p !== 0) {
+      h += `<div class="who${turn ? ' turn' : ''}"><span class="av" style="background:${AVC[p]}">${NAMES[p][0]}</span><span><b>${NAMES[p]}</b> <small>${ROLE[p]}</small></span>${G.dealer === p ? '<span class="dl" title="Donneur">D</span>' : ''}</div>`;
+      h += `<div class="backs">${R.hands[p].map(() => '<div class="back"></div>').join('')}</div>`;
+    }
+    let bub = R.said[p] ? fmtSay(R.said[p]) : '';
+    if (!bub && G.phase === 'play' && R.tricks === 0 && !R.trick.some(x => x.p === p)) {
+      const a = R.ann.filter(x => x.p === p);
+      if (a.length) bub = a.map(annName).join(' + ');
+    }
+    if (bub) h += `<div class="bubble">${bub}</div>`;
+    if (p === 0) {
+      const myTurn = G.phase === 'play' && !R.pending && R.turn === 0;
+      const legal = myTurn ? B.legalCards(R.hands[0], R.trick, R.trump, 0) : null;
+      h += `<div class="hand${myTurn ? ' my' : ''}">${R.hands[0].map(c => {
+        const cls = legal ? (legal.includes(c) ? 'ok' : 'no') : '';
+        return cardH(c, { button: true, trump: R.trump, cls: cls + (hint === c ? ' hint' : ''), attrs: legal && !legal.includes(c) ? 'aria-disabled="true"' : '' });
+      }).join('')}</div>`;
+    }
+    return h;
+  }
+  function statusText() {
+    const R = G.R;
+    if (G.phase === 'redeal') return 'Tout le monde passe : nouvelle donne';
+    if (G.phase === 'bid') {
+      if (R.turn !== 0) return NAMES[R.turn] + ' réfléchit…';
+      if (G.cfg.mode === 'classique') return R.bidRound === 1 ? 'Premier tour : prenez-vous ?' : 'Deuxième tour : choisissez un atout ou passez';
+      return R.surWait ? 'Vous êtes coinchés' : 'À vous d’annoncer';
+    }
+    if (G.phase === 'play') {
+      if (R.pending) return (B.trickWinner(R.trick, R.trump) === 0 ? 'Vous remportez' : NAMES[B.trickWinner(R.trick, R.trump)] + ' remporte') + ' le pli';
+      if (R.tricks === 0 && R.trick.length === 0 && R.annTeam !== null) {
+        const sum = R.ann.filter(a => a.p % 2 === R.annTeam).reduce((s, a) => s + a.pts, 0);
+        return `Annonces : ${R.annTeam === 0 ? 'nous marquons' : 'ils marquent'} ${sum}`;
+      }
+      return R.turn === 0 ? 'À vous de jouer' : 'Au tour de ' + NAMES[R.turn];
+    }
+    return '';
+  }
+  function contractH() {
+    const R = G.R;
+    if (!R || !R.trump) {
+      if (R && G.phase === 'bid' && R.best) return `Enchère : <b>${R.best.value === 250 ? 'Capot' : R.best.value}</b> <span class="suit">${suitH(R.best.suit)}</span> ${NAMES[R.best.seat]}${R.mult > 1 ? ' · <b>coinché</b>' : ''}`;
+      return G.cfg.mode === 'coinche' ? 'Coinche' : 'Belote classique';
+    }
+    const v = G.cfg.mode === 'coinche' ? `<b>${R.contract === 250 ? 'Capot' : R.contract}</b> ` : 'Atout ';
+    const m = R.mult === 4 ? ' · <b>surcoinché</b>' : R.mult === 2 ? ' · <b>coinché</b>' : '';
+    return `${v}<span class="suit">${suitH(R.trump)}</span> pris par ${R.taker === 0 ? 'vous' : NAMES[R.taker]}${m}`;
+  }
+  function panelH() {
+    const R = G.R;
+    if (G.phase !== 'bid' || R.turn !== 0) return '';
+    const o = B.bidOptions(G, 0);
+    if (o.mode === 'classique') {
+      if (o.round === 1) {
+        const s = o.suits[0];
+        return `<p>Atout proposé : <b>${suitH(s)} ${SN[s]}</b></p><div class="row"><button class="btn gold" data-act="take" data-s="${s}">Prendre à ${SN[s]}</button><button class="btn" data-act="pass">Passer</button></div>`;
+      }
+      return `<p>Choisissez un autre atout, ou passez.</p><div class="row">${o.suits.map(s => `<button class="chip suit${isRed(s) ? ' r' : ''}" data-act="take" data-s="${s}" aria-label="Prendre à ${SN[s]}">${SY[s]}</button>`).join('')}<button class="btn" data-act="pass">Passer</button></div>`;
+    }
+    if (o.canSur) return `<p>${NAMES[(R.log.slice().reverse().find(l => l.text === 'Coinche !') || { p: 1 }).p]} vous coinche sur <b>${R.best.value === 250 ? 'Capot' : R.best.value} ${suitH(R.best.suit)}</b>.</p><div class="row"><button class="btn gold" data-act="sur">Surcoincher</button><button class="btn" data-act="pass">Passer</button></div>`;
+    const key = R.log.length + ':' + G.roundNo;
+    if (sel.key !== key) {
+      let bs = 'S', bv = -1;
+      for (const s of B.SUITS) { const v = B.strength(R.hands[0], s); if (v > bv) { bv = v; bs = s; } }
+      sel = { key, v: o.values[0], s: R.best && R.best.seat === 2 ? R.best.suit : bs };
+    }
+    const cur = R.best ? `Enchère en cours : <b>${R.best.value === 250 ? 'Capot' : R.best.value} ${suitH(R.best.suit)}</b> (${NAMES[R.best.seat]})` : 'Aucune enchère pour l’instant.';
+    return `<p>${cur}</p>
+      <div class="row vals">${o.values.map(v => `<button class="chip${sel.v === v ? ' on' : ''}" data-act="val" data-v="${v}">${v === 250 ? 'Capot' : v}</button>`).join('')}</div>
+      <div class="row">${B.SUITS.map(s => `<button class="chip suit${isRed(s) ? ' r' : ''}${sel.s === s ? ' on' : ''}" data-act="suit" data-s="${s}" aria-label="${SN[s]}">${SY[s]}</button>`).join('')}</div>
+      <div class="row"><button class="btn gold" data-act="bid"${o.values.length ? '' : ' disabled'}>Annoncer ${sel.v === 250 ? 'Capot' : sel.v || ''} ${sel.s ? SY[sel.s] : ''}</button><button class="btn" data-act="pass">Passer</button>${o.canCoinche ? '<button class="btn" data-act="coinche">Coincher</button>' : ''}</div>`;
+  }
+  function render() {
+    const R = G.R;
+    $('s0').textContent = G.scores[0];
+    $('s1').textContent = G.scores[1];
+    $('tgt').textContent = 'sur ' + G.cfg.target;
+    $('contract').innerHTML = contractH();
+    for (let p = 0; p < 4; p++) $('seat' + p).innerHTML = seatH(p);
+    const tr = $('trick');
+    tr.className = 'trick';
+    tr.innerHTML = R.trick.map((x, i) => {
+      const isNew = animKey === R.played.length && i === R.trick.length - 1;
+      const f = FROM[x.p];
+      return cardH(x.c, { cls: 'p' + x.p + (isNew ? ' in' : ''), trump: R.trump, attrs: isNew ? `style="--fx:${f[0]};--fy:${f[1]}"` : '' });
+    }).join('');
+    animKey = null;
+    $('turned').innerHTML = G.phase === 'bid' && G.cfg.mode === 'classique' && R.turned ? cardH(R.turned) + '<span>Carte retournée</span>' : '';
+    $('msg').textContent = statusText();
+    $('panel').innerHTML = panelH();
+    $('bLast').disabled = !R.lastTrick;
+    $('bHint').disabled = !((G.phase === 'play' && R.turn === 0 && !R.pending) || (G.phase === 'bid' && R.turn === 0));
+  }
+
+  /* ---------- Boucle de jeu ---------- */
+  function persist() { save('atoutlibre.game', G); }
+  function step() {
+    clearTimeout(timer);
+    render();
+    persist();
+    const R = G.R, d = DELAY[G.cfg.speed] || 750;
+    if (G.phase === 'bid' && R.turn !== 0) {
+      timer = setTimeout(() => { const p = R.turn; B.applyBid(G, p, B.botBid(G, p)); sfx('bid'); step(); }, d);
+    } else if (G.phase === 'play') {
+      if (R.pending) timer = setTimeout(collect, d * 1.3);
+      else if (R.turn !== 0) timer = setTimeout(() => { const p = R.turn; play(p, B.botPlay(G, p)); }, R.tricks === 0 && R.trick.length === 0 && R.ann.length ? d * 2.2 : d);
+    } else if (G.phase === 'redeal') {
+      timer = setTimeout(() => { G.roundNo--; B.startRound(G); step(); }, 1700);
+    } else if (G.phase === 'roundEnd' || G.phase === 'gameEnd') showResult();
+  }
+  function play(p, c) {
+    B.playCard(G, p, c);
+    animKey = G.R.played.length;
+    hint = null;
+    sfx('card');
+    step();
+  }
+  function collect() {
+    const w = B.trickWinner(G.R.trick, G.R.trump);
+    $('trick').className = 'trick p' + w;
+    sfx(w % 2 === 0 ? 'win' : 'lose');
+    timer = setTimeout(() => {
+      B.collectTrick(G);
+      if (G.phase !== 'play') onRoundEnd();
+      step();
+    }, 420);
+  }
+  function onRoundEnd() {
+    const r = G.R.result;
+    stats.rounds++;
+    if (r.T === 0) { stats.taken++; if (r.made) stats.takenMade++; }
+    if (r.capot === 0) stats.capots++;
+    stats.best = Math.max(stats.best, r.add[0]);
+    if (G.phase === 'gameEnd') { stats.games++; if (G.winner === 0) stats.wins++; }
+    save('atoutlibre.stats', stats);
+    sfx(r.add[0] >= r.add[1] ? 'good' : 'bad');
+  }
+  function newGame(cfg) {
+    G = B.newGame(cfg || load('atoutlibre.cfg', {}));
+    B.startRound(G);
+    hint = null;
+    closeModal();
+    step();
+  }
+
+  /* ---------- Fenêtres ---------- */
+  function openModal(html) { $('modal').innerHTML = html; $('ov').hidden = false; const b = $('modal').querySelector('.btn'); if (b) b.focus(); }
+  function closeModal() { $('ov').hidden = true; $('modal').innerHTML = ''; }
+  function showResult() {
+    const r = G.R.result;
+    if (!r) return;
+    const who = r.taker === 0 ? 'vous' : NAMES[r.taker];
+    const lead = G.cfg.mode === 'coinche'
+      ? `Contrat ${r.contract === 250 ? 'Capot' : r.contract} ${suitH(r.trump)} annoncé par ${who}${r.mult === 4 ? ', surcoinché' : r.mult === 2 ? ', coinché' : ''}.`
+      : `Atout ${suitH(r.trump)}, pris par ${who}.`;
+    const row = (l, a, b, c) => `<tr${c ? ' class="tot"' : ''}><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
+    let h = `<h2>${esc(r.note)}</h2><p class="lead">${lead}</p><table><thead><tr><th></th><th>Nous</th><th>Eux</th></tr></thead><tbody>`;
+    h += row('Points des plis' + (r.capot !== null ? ' (capot)' : ''), r.cards[0], r.cards[1]);
+    if (r.ann[0] || r.ann[1]) h += row('Annonces', r.ann[0], r.ann[1]);
+    if (r.bel[0] || r.bel[1]) h += row('Belote-rebelote', r.bel[0], r.bel[1]);
+    h += row('Marqué cette donne', '+' + r.add[0], '+' + r.add[1], true);
+    h += row('Score de la partie', G.scores[0], G.scores[1]);
+    h += '</tbody></table>';
+    if (G.phase === 'gameEnd') {
+      h = `<h2>${G.winner === 0 ? 'Victoire !' : 'Défaite'}</h2><p class="lead">${G.winner === 0 ? 'Léa et vous remportez' : 'Hugo et Malik remportent'} la partie ${Math.max(...G.scores)} à ${Math.min(...G.scores)}.</p>` + h.replace('<h2>', '<h3>').replace('</h2>', '</h3>');
+      h += `<div class="acts"><button class="btn" data-m="new">Nouvelle partie</button></div>`;
+    } else h += `<div class="acts"><button class="btn" data-m="next">Donne suivante</button></div>`;
+    openModal(h);
+  }
+  function showLast() {
+    const L = G.R.lastTrick;
+    if (!L) return;
+    openModal(`<h2>Dernier pli</h2><p class="lead">${L.winner === 0 ? 'Vous l’avez remporté' : NAMES[L.winner] + ' l’a remporté'} : ${L.pts} points.</p><div class="minitrick">${L.trick.map(x => `<div style="text-align:center">${cardH(x.c, { trump: G.R.trump })}<div style="font-size:14px;margin-top:4px">${NAMES[x.p]}</div></div>`).join('')}</div><div class="acts"><button class="btn" data-m="close">Fermer</button></div>`);
+  }
+  function showStats() {
+    const s = stats;
+    const pc = (a, b) => (b ? Math.round((100 * a) / b) + ' %' : '–');
+    const hist = G.history.slice(-8).reverse().map(x => `<tr><td>Donne ${x.n} · ${x.taker === 0 ? 'vous' : NAMES[x.taker]} ${suitH(x.trump)}${x.contract ? ' ' + (x.contract === 250 ? 'capot' : x.contract) : ''}</td><td>+${x.add[0]}</td><td>+${x.add[1]}</td></tr>`).join('');
+    openModal(`<h2>Statistiques</h2><div class="stats">
+      <div><b>${s.games}</b><span>parties terminées</span></div>
+      <div><b>${pc(s.wins, s.games)}</b><span>de victoires (${s.wins})</span></div>
+      <div><b>${s.rounds}</b><span>donnes jouées</span></div>
+      <div><b>${pc(s.takenMade, s.taken)}</b><span>de contrats réussis quand votre équipe prend (${s.takenMade}/${s.taken})</span></div>
+      <div><b>${s.capots}</b><span>capots réalisés</span></div>
+      <div><b>${s.best}</b><span>meilleure donne</span></div></div>
+      ${hist ? `<h3>Partie en cours</h3><table><thead><tr><th>Donne</th><th>Nous</th><th>Eux</th></tr></thead><tbody>${hist}</tbody></table>` : ''}
+      <p style="font-size:14px;color:#5b5346">Les statistiques restent sur cet appareil, dans ce navigateur.</p>
+      <div class="acts"><button class="btn ghost" data-m="reset">Remettre à zéro</button><button class="btn" data-m="close">Fermer</button></div>`);
+  }
+  function showSettings() {
+    const c = G.cfg;
+    const opt = (v, l, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${l}</option>`;
+    openModal(`<h2>Réglages</h2>
+      <div class="field"><label for="fMode">Variante</label><select id="fMode">${opt('coinche', 'Coinche', c.mode)}${opt('classique', 'Belote classique', c.mode)}</select></div>
+      <div class="field"><label for="fTarget">Partie en</label><select id="fTarget">${[501, 701, 1000, 1500, 2000].map(v => opt(v, v + ' points', c.target)).join('')}</select></div>
+      <div class="field"><label for="fLevel">Niveau des bots</label><select id="fLevel">${opt('facile', 'Débutant', c.level)}${opt('moyen', 'Moyen', c.level)}${opt('expert', 'Expert', c.level)}</select></div>
+      <div class="field"><label for="fSpeed">Vitesse</label><select id="fSpeed">${opt('lent', 'Lente', c.speed)}${opt('normal', 'Normale', c.speed)}${opt('rapide', 'Rapide', c.speed)}</select></div>
+      <div class="field"><label for="fAnn">Annonces (tierce, cinquante, cent, carrés)</label><input type="checkbox" id="fAnn"${c.annonces ? ' checked' : ''}></div>
+      <div class="field"><label for="fSound">Sons</label><input type="checkbox" id="fSound"${c.sound ? ' checked' : ''}></div>
+      <p style="font-size:14px;color:#5b5346">Changer de variante ou de score à atteindre lance une nouvelle partie. Les autres réglages s’appliquent tout de suite.</p>
+      <div class="acts"><button class="btn ghost" data-m="close">Annuler</button><button class="btn" data-m="saveset">Enregistrer</button></div>`);
+  }
+  function saveSettings() {
+    const n = { mode: $('fMode').value, target: Number($('fTarget').value), level: $('fLevel').value, speed: $('fSpeed').value, annonces: $('fAnn').checked, sound: $('fSound').checked };
+    save('atoutlibre.cfg', n);
+    if (n.mode !== G.cfg.mode || n.target !== G.cfg.target) { newGame(n); return; }
+    Object.assign(G.cfg, n);
+    closeModal();
+    step();
+  }
+  function showRules() {
+    openModal(`<h2>Règles</h2>
+      <p class="lead">Deux équipes de deux : vous et Léa contre Hugo et Malik. On joue dans le sens inverse des aiguilles d’une montre.</p>
+      <h3>Valeur des cartes</h3>
+      <table><thead><tr><th>Carte</th><th>Atout</th><th>Autre couleur</th></tr></thead><tbody>
+      <tr><td>Valet</td><td>20</td><td>2</td></tr><tr><td>9</td><td>14</td><td>0</td></tr><tr><td>As</td><td>11</td><td>11</td></tr>
+      <tr><td>10</td><td>10</td><td>10</td></tr><tr><td>Roi</td><td>4</td><td>4</td></tr><tr><td>Dame</td><td>3</td><td>3</td></tr><tr><td>8 et 7</td><td>0</td><td>0</td></tr></tbody></table>
+      <p>162 points par donne, dix de der compris. Belote-rebelote (roi et dame d’atout dans la même main) : 20 points, toujours gardés par l’équipe qui l’a.</p>
+      <h3>Jeu de la carte</h3>
+      <ul><li>Il faut fournir la couleur demandée.</li><li>À l’atout, il faut monter si on peut.</li><li>Sans la couleur, il faut couper, sauf si le partenaire est maître du pli.</li><li>Si un adversaire a coupé, il faut surcouper, ou à défaut sous-couper.</li></ul>
+      <h3>Belote classique</h3>
+      <p>5 cartes chacun et une carte retournée. Premier tour : prendre à la couleur retournée ou passer. Deuxième tour : choisir une autre couleur. Le preneur reçoit la carte retournée. Son équipe doit faire plus de points que l’autre, sinon elle est dedans : l’autre équipe marque 162 et toutes les annonces. Capot (tous les plis) : 250.</p>
+      <h3>Coinche</h3>
+      <p>8 cartes chacun. On annonce de 80 à 160, ou Capot, dans une couleur. Trois passes après une annonce terminent les enchères. Un adversaire peut coincher (×2), le preneur peut surcoincher (×4).</p>
+      <p>Contrat rempli (points des plis + annonces + belote ≥ contrat, et plus que la défense) : le preneur marque contrat + ses points, la défense ses points. Coinché et rempli : le preneur marque 160 + contrat × multiplicateur. Chuté : la défense marque 160 + contrat × multiplicateur.</p>
+      <h3>Annonces</h3>
+      <p>Tierce 20, cinquante 50, cent 100, carré de valets 200, de 9 150, d’as, de 10, de rois ou de dames 100. Seule l’équipe qui a la plus forte annonce marque les siennes. Elles sont déclarées automatiquement.</p>
+      <div class="acts"><button class="btn" data-m="close">Fermer</button></div>`);
+  }
+
+  /* ---------- Événements ---------- */
+  $('seat0').addEventListener('click', e => {
+    const el = e.target.closest('.card');
+    if (!el) return;
+    const R = G.R, c = el.dataset.c;
+    if (G.phase !== 'play' || R.pending || R.turn !== 0) return;
+    if (!B.legalCards(R.hands[0], R.trick, R.trump, 0).includes(c)) {
+      $('msg').textContent = R.trick.length && R.hands[0].some(x => x[1] === R.trick[0].c[1]) ? 'Vous devez fournir à la couleur demandée' : 'Cette carte n’est pas autorisée ici';
+      return;
+    }
+    play(0, c);
+  });
+  $('panel').addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if (!b || G.phase !== 'bid' || G.R.turn !== 0) return;
+    const a = b.dataset.act;
+    if (a === 'val') { sel.v = Number(b.dataset.v); $('panel').innerHTML = panelH(); return; }
+    if (a === 'suit') { sel.s = b.dataset.s; $('panel').innerHTML = panelH(); return; }
+    let act;
+    if (a === 'take') act = { type: 'take', suit: b.dataset.s };
+    else if (a === 'pass') act = { type: 'pass' };
+    else if (a === 'coinche') act = { type: 'coinche' };
+    else if (a === 'sur') act = { type: 'surcoinche' };
+    else if (a === 'bid') act = { type: 'bid', value: sel.v, suit: sel.s };
+    try { B.applyBid(G, 0, act); sfx('bid'); hint = null; step(); } catch (err) { $('msg').textContent = 'Enchère impossible'; }
+  });
+  $('modal').addEventListener('click', e => {
+    const b = e.target.closest('[data-m]');
+    if (!b) return;
+    const m = b.dataset.m;
+    if (m === 'close') closeModal();
+    else if (m === 'next') { closeModal(); B.startRound(G); step(); }
+    else if (m === 'new') newGame(G.cfg);
+    else if (m === 'saveset') saveSettings();
+    else if (m === 'reset') { stats = Object.assign({}, STATS0); save('atoutlibre.stats', stats); showStats(); }
+  });
+  $('ov').addEventListener('click', e => { if (e.target === $('ov') && G.phase !== 'roundEnd' && G.phase !== 'gameEnd') closeModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('ov').hidden && G.phase !== 'roundEnd' && G.phase !== 'gameEnd') closeModal(); });
+  $('bNew').addEventListener('click', () => openModal(`<h2>Nouvelle partie</h2><p class="lead">Abandonner la partie en cours et redistribuer ?</p><div class="acts"><button class="btn ghost" data-m="close">Continuer la partie</button><button class="btn" data-m="new">Nouvelle partie</button></div>`));
+  $('bRules').addEventListener('click', showRules);
+  $('bStats').addEventListener('click', showStats);
+  $('bSet').addEventListener('click', showSettings);
+  $('bLast').addEventListener('click', showLast);
+  $('bHint').addEventListener('click', () => {
+    const R = G.R;
+    if (G.phase === 'play' && R.turn === 0 && !R.pending) { hint = B.expertPlay(R, 0); render(); return; }
+    if (G.phase === 'bid' && R.turn === 0) {
+      const lvl = G.cfg.level; G.cfg.level = 'expert';
+      const a = B.botBid(G, 0); G.cfg.level = lvl;
+      $('msg').innerHTML = 'Conseil : ' + (a.type === 'pass' ? 'passer' : a.type === 'take' ? 'prendre à ' + suitH(a.suit) : a.type === 'bid' ? 'annoncer ' + (a.value === 250 ? 'Capot' : a.value) + ' ' + suitH(a.suit) : a.type === 'coinche' ? 'coincher' : 'surcoincher');
+    }
+  });
+
+  /* ---------- Appli installable (seulement hors du lecteur claude.ai) ---------- */
+  try {
+    if (window.top === window && location.protocol === 'https:' && 'serviceWorker' in navigator) {
+      const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.appendChild(l);
+      const i = document.createElement('link'); i.rel = 'apple-touch-icon'; i.href = 'icons/icon-192.png'; document.head.appendChild(i);
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  } catch (e) { /* cadre isolé : pas d'installation */ }
+
+  /* ---------- Démarrage ---------- */
+  function valid(d) { return d && d.v === 1 && d.R && Array.isArray(d.scores) && d.cfg; }
+  function start(data) {
+    const saved = load('atoutlibre.game', null);
+    if (valid(data)) G = data;
+    else if (valid(saved)) G = saved;
+    if (G) { if (G.R && G.R.pending) { /* le pli sera ramassé par la boucle */ } step(); }
+    else newGame();
+  }
+  if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => G);
+  if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
+  else start(window.claude && window.claude.hot ? window.claude.hot.data : null);
+}
