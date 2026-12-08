@@ -26,7 +26,7 @@
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } };
   const STATS0 = { games: 0, wins: 0, rounds: 0, taken: 0, takenMade: 0, capots: 0, best: 0 };
 
-  let online = null, modalKind = null;
+  let online = null, modalKind = null, homeOpen = false;
   let G = null, timer = null, hint = null, animKey = null, sel = { key: null, v: null, s: null };
   let stats = Object.assign({}, STATS0, load('atoutlibre.stats', {}));
 
@@ -242,7 +242,7 @@
   function persist() { if (!online) save('atoutlibre.game', G); }
   function step() {
     clearTimeout(timer);
-    if (online) { render(); return; }
+    if (online || homeOpen) { render(); return; }
     render();
     persist();
     const R = G.R, d = DELAY[G.cfg.speed] || 750;
@@ -435,7 +435,7 @@
   $('ov').addEventListener('click', e => { if (e.target === $('ov') && canClose()) closeModal(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('ov').hidden && canClose()) closeModal(); });
   $('bOnline').addEventListener('click', () => (online && online.code ? (online.started ? openModal(`<h2>Table ${esc(online.code)}</h2><p class="lead">Vous jouez en ligne.</p><div class="acts"><button class="btn ghost" data-m="close">Continuer</button><button class="btn" data-m="oleave">Quitter la table</button></div>`) : showLobby()) : showOnline()));
-  $('bNew').addEventListener('click', () => online ? openModal(`<h2>Quitter la table ?</h2><p class="lead">Un bot prendra votre place et vous retrouverez votre partie solo.</p><div class="acts"><button class="btn ghost" data-m="close">Rester</button><button class="btn" data-m="oleave">Quitter la table</button></div>`) : openModal(`<h2>Nouvelle partie</h2><p class="lead">Abandonner la partie en cours et redistribuer ?</p><div class="acts"><button class="btn ghost" data-m="close">Continuer la partie</button><button class="btn" data-m="new">Nouvelle partie</button></div>`));
+  $('bMenu').addEventListener('click', () => showHome());
   $('bRules').addEventListener('click', showRules);
   $('bStats').addEventListener('click', showStats);
   $('bSet').addEventListener('click', showSettings);
@@ -511,8 +511,9 @@
     else if (m.t === 'room') {
       Object.assign(online, { me: m.me, host: m.host, seats: m.seats, started: m.started, cfg: m.cfg });
       setNames();
-      $('bNew').textContent = 'Quitter la table';
       $('bOnline').textContent = 'Table ' + m.code;
+      $('bOnline').hidden = false;
+      hideHome();
       if (!m.started) showLobby();
       else if (modalKind === 'lobby' || modalKind === 'online') closeModal();
       if (G && online.live) render();
@@ -550,8 +551,7 @@
   }
   function restoreLocal() {
     NAMES = LOCAL_NAMES.slice();
-    $('bNew').textContent = 'Nouvelle partie';
-    $('bOnline').textContent = 'En ligne';
+    $('bOnline').hidden = true;
     const saved = load('atoutlibre.game', null);
     if (valid(saved)) { G = saved; step(); } else newGame();
   }
@@ -565,7 +565,7 @@
     if (msg) $('msg').textContent = msg;
   }
   const lvlName = { facile: 'débutants', moyen: 'moyens', expert: 'experts' };
-  function showOnline(code) {
+  function showOnline(code, focus) {
     if (!serverURL()) {
       openModal(`<h2>Jouer en ligne</h2><p class="lead">Le jeu en ligne passe par le serveur d’Atout Libre.</p><p>Ouvrez la version hébergée du jeu (l’adresse de votre serveur) pour créer une table ou en rejoindre une. Ici, vous pouvez continuer à jouer contre les bots.</p><div class="acts"><button class="btn" data-m="close">Fermer</button></div>`);
       return;
@@ -584,7 +584,9 @@
       <div class="field"><label for="oLevel">Bots des places libres</label><select id="oLevel">${opt('facile', 'Débutants', c.level)}${opt('moyen', 'Moyens', c.level || 'moyen')}${opt('expert', 'Experts', c.level)}</select></div>
       <p id="oErr" style="color:#b3261e;font-weight:600;min-height:1.4em"></p>
       <div class="acts"><button class="btn ghost" data-m="close">Annuler</button><button class="btn" data-m="ocreate">Créer une table</button></div>`, 'online');
-    const f = $(code ? 'oName' : 'oName'); if (f && !f.value) f.focus();
+    if (!$('oName').value) $('oName').focus();
+    else if (focus === 'create') $('oMode').focus();
+    else $('oCode').focus();
   }
   function shareLink() { return location.origin + location.pathname + '?table=' + online.code; }
   function showLobby() {
@@ -639,14 +641,72 @@
   function applyFour(on) { document.documentElement.classList.toggle('four', !!on); }
   applyFour(load('atoutlibre.cfg', {}).quatre);
 
+
+  /* ---------- Menu d'accueil ---------- */
+  const c0 = load('atoutlibre.cfg', {});
+  const homeSel = { mode: c0.mode || 'coinche', level: c0.level || 'moyen', target: c0.target || 1000 };
+  function homeH() {
+    const seg = (key, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-h="set" data-k="${key}" data-v="${v}" aria-pressed="${String(homeSel[key]) === String(v)}">${l}</button>`).join('')}</div>`;
+    let resume = '';
+    if (online && online.code && online.started) resume = `<div class="resume"><span>Vous êtes assis à la table <b>${esc(online.code)}</b>.</span><span class="row"><button class="btn" data-h="leave">Quitter la table</button><button class="btn gold" data-h="resume">Revenir à la table</button></span></div>`;
+    else if (!online && G && G.R && G.phase !== 'gameEnd' && (G.roundNo > 1 || G.R.played.length > 0)) resume = `<div class="resume"><span>Partie en cours contre les bots : ${G.cfg.mode === 'coinche' ? 'coinche' : 'belote classique'}, nous <b>${G.scores[0]}</b>, eux <b>${G.scores[1]}</b>, en ${G.cfg.target} points.</span><button class="btn gold" data-h="resume">Reprendre la partie</button></div>`;
+    const friends = serverURL()
+      ? `<div class="go"><button class="btn" data-h="create">Créer une table</button><button class="btn ghost" data-h="join">Rejoindre avec un code</button></div>`
+      : `<p>Le jeu en ligne se lance depuis la version hébergée : <a href="https://atout-libre.onrender.com/">atout-libre.onrender.com</a></p>`;
+    return `<div class="hin">
+      <div class="htop"><div class="fan" aria-hidden="true">${['JH', 'JS', 'JD', 'JC'].map((c, i) => cardH(c, { attrs: `style="--r:${(i - 1.5) * 10}deg"` })).join('')}</div>
+        <div><h1>Atout Libre</h1><p class="tag">La belote et la coinche, sans pièces ni limites.</p></div></div>
+      ${resume}
+      <div class="modes">
+        <section class="mode"><h2>Contre les bots</h2><p>Vous faites équipe avec le bot assis en face, contre les deux autres.</p>
+          <div class="lbl">Variante</div>${seg('mode', [['coinche', 'Coinche'], ['classique', 'Belote classique']])}
+          <div class="lbl">Niveau des bots</div>${seg('level', [['facile', 'Débutant'], ['moyen', 'Moyen'], ['expert', 'Expert']])}
+          <div class="lbl">Partie en</div>${seg('target', [[501, '501'], [1000, '1000'], [1500, '1500'], [2000, '2000']])}
+          <div class="go"><button class="btn" data-h="play">Nouvelle partie</button></div></section>
+        <section class="mode"><h2>Entre amis, en ligne</h2><p>Jusqu’à quatre joueurs ; les places libres sont tenues par des bots.</p><ol class="steps"><li>Créez une table et choisissez la variante.</li><li>Envoyez le code à 4 lettres ou le lien à vos amis.</li><li>Choisissez vos places, puis lancez la partie.</li></ol><p class="note">Une coupure ? Un bot joue pour vous jusqu’à votre retour.</p>${friends}</section>
+      </div>
+      <div class="hfoot"><button class="btn" data-h="rules">Règles</button><button class="btn" data-h="stats">Statistiques</button></div></div>`;
+  }
+  function showHome() {
+    clearTimeout(timer);
+    homeOpen = true;
+    if (modalKind !== 'online') closeModal();
+    $('home').innerHTML = homeH();
+    $('home').hidden = false;
+  }
+  function hideHome() { homeOpen = false; $('home').hidden = true; }
+  $('home').addEventListener('click', e => {
+    const b = e.target.closest('[data-h]');
+    if (!b) return;
+    const h = b.dataset.h;
+    if (h === 'set') {
+      homeSel[b.dataset.k] = b.dataset.k === 'target' ? Number(b.dataset.v) : b.dataset.v;
+      b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    } else if (h === 'play') {
+      const cfg = Object.assign(load('atoutlibre.cfg', {}), homeSel);
+      save('atoutlibre.cfg', cfg);
+      if (online) leaveOnline();
+      hideHome();
+      newGame(cfg);
+    } else if (h === 'resume') {
+      hideHome();
+      if (online) { render(); if (G.phase === 'roundEnd' || G.phase === 'gameEnd') showResult(); }
+      else step();
+    } else if (h === 'leave') { leaveOnline(); showHome(); }
+    else if (h === 'create' || h === 'join') showOnline(null, h);
+    else if (h === 'rules') showRules();
+    else if (h === 'stats') showStats();
+  });
+
   /* ---------- Démarrage ---------- */
   function valid(d) { return d && d.v === 1 && d.R && Array.isArray(d.scores) && d.cfg; }
   function start(data) {
     const saved = load('atoutlibre.game', null);
     if (valid(data)) G = data;
     else if (valid(saved)) G = saved;
-    if (G) step();
-    else newGame();
+    if (!G) { G = B.newGame(load('atoutlibre.cfg', {})); B.startRound(G); }
+    showHome();
+    render();
     // lien d'invitation ?table=CODE, ou reprise d'une table en cours
     let code = null;
     try { code = new URLSearchParams(location.search).get('table'); } catch (e) { /* pas d'adresse */ }

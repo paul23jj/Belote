@@ -12,6 +12,9 @@ const out = process.argv[2] || '/tmp';
     await page.addInitScript(m => { localStorage.setItem('atoutlibre.cfg', JSON.stringify({ mode: m, speed: 'rapide', level: 'expert', sound: false })); }, mode);
     await page.goto('file://' + path.resolve(__dirname, '../index.html'));
     await page.waitForTimeout(600);
+    await page.screenshot({ path: `${out}/${mode}-home.png` });
+    await page.click('[data-h="play"]');
+    await page.waitForTimeout(300);
     await page.screenshot({ path: `${out}/${mode}-start.png` });
     let rounds = 0, shots = 0;
     for (let i = 0; i < 4000 && rounds < 3; i++) {
@@ -40,6 +43,9 @@ const out = process.argv[2] || '/tmp';
   phone.on('pageerror', e => errors.push('phone: ' + e.message));
   await phone.addInitScript(() => { localStorage.setItem('atoutlibre.cfg', JSON.stringify({ mode: 'coinche', speed: 'rapide', sound: false })); });
   await phone.goto('file://' + path.resolve(__dirname, '../index.html'));
+  await phone.waitForTimeout(400);
+  await phone.screenshot({ path: `${out}/phone-home.png` });
+  await phone.click('[data-h="play"]');
   for (let i = 0; i < 200; i++) {
     const card = await phone.$('.hand.my .card.ok');
     if (card) break;
